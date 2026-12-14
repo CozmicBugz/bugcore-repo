@@ -1,0 +1,71 @@
+name: Deploy package repo to GitHub Pages
+
+# The repo content is deployed as a Pages ARTIFACT (not served from git
+# history), so served files are not bound by GitHub's 100 MB git file limit.
+#
+# RULE: never commit a file over 100 MB to this repo — GitHub rejects the
+# push, and Git LFS pointers get served as 134-byte stubs that break pacman.
+# Package files over 100 MB live as assets on the `pkg-assets-v1` release;
+# this workflow downloads them into x86_64/ at deploy time so they are
+# served from the normal repo URL:
+#   https://cozmicbugz.github.io/bugcore-repo/x86_64/<file>
+
+on:
+  push:
+    branches: ["main"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: "pages"
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Stage site tree
+        run: |
+          mkdir -p _site
+          rsync -a --exclude .git --exclude .github --exclude _site ./ _site/
+
+      - name: Inject large package files from release assets
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          gh release download pkg-assets-v1 --repo "$GITHUB_REPOSITORY" --dir _site/x86_64
+
+      - name: Stub guard — no package file may be a pointer/stub
+        run: |
+          fail=0
+          for f in _site/x86_64/*.pkg.tar.zst; do
+            sz=$(stat -c%s "$f")
+            if [ "$sz" -lt 1000 ]; then
+              echo "ERROR: $f is only $sz bytes (stub/pointer?) — refusing to deploy"
+              fail=1
+            fi
+          done
+          ls -la _site/x86_64/
+          exit $fail
+
+      - name: Setup Pages
+        uses: actions/configure-pages@v5
+
+      - name: Upload artifact
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: "_site"
+
+      - name: Deploy to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v4

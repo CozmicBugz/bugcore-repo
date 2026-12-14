@@ -1,0 +1,7 @@
+# Large package files (>100 MB) must NEVER be committed to git:
+# GitHub rejects files over 100 MB, and Git LFS pointers are served by
+# Pages as 134-byte stubs that break pacman. Large packages are stored
+# as assets on the `pkg-assets-v1` release and injected into x86_64/
+# by .github/workflows/pages.yml at deploy time.
+x86_64/bugcore-browser-*.pkg.tar.zst
+*.old
